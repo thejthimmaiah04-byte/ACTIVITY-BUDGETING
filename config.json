@@ -13,7 +13,7 @@
         {
           "id": "cam2",
           "label": "Camera 2",
-          "url": "https://driving-kim-bandwidth-nasa.trycloudflare.com"
+          "url": "https://api.trycloudflare.com"
         }
       ]
     }
