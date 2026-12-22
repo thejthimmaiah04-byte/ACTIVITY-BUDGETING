@@ -1,0 +1,8 @@
+# Camera credentials and per-device settings never go in git
+cameras/*.json
+!cameras/*.example.json
+*.local.json
+__pycache__/
+.pytest_cache/
+*.pyc
+node_modules/

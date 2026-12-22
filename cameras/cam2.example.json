@@ -1,0 +1,15 @@
+{
+  "enclosure": "D-4",
+  "camera_id": "cam2",
+  "rtsp_url": "rtsp://CAMERA_USER:CAMERA_PASS@CAMERA_IP:554/stream1",
+  "port": 8082,
+  "capture_dir": "/home/lenovo/captures3",
+  "gdrive_root": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+  "apps_script_url": "YOUR_APPS_SCRIPT_WEB_APP_URL",
+  "apps_script_secret": "",
+  "interval_sec": 300,
+  "rotate_180": true,
+  "stale_after_sec": 10,
+  "save_color_original": true,
+  "keep_local_days": 3
+}
