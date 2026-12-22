@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>EthoGrid</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -90,6 +91,9 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans
 .cam-status-dot{width:5px;height:5px;border-radius:50%;background:#E6A817;flex-shrink:0;animation:pulse 2s ease-in-out infinite;}
 .cam-status-dot.live{background:#4ADE80;}
 .cam-status-dot.offline{background:#ef4444;animation:none;}
+.cam-status-dot.stale{background:#F59E0B;animation:none;}
+.stream-live-badge.stale{border-color:rgba(245,158,11,.4);color:#F59E0B;}
+.tile-stale{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;justify-content:center;padding:12px;background:linear-gradient(transparent 50%,rgba(0,0,0,.72));color:#F59E0B;font-size:12px;font-weight:500;text-align:center;pointer-events:none;}
 
 /* STREAM */
 .tile-stream{position:relative;aspect-ratio:16/9;background:#080d09;overflow:hidden}
@@ -142,7 +146,7 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans
 .snap-cam-block{display:flex;flex-direction:column;gap:4px;}
 .snap-cam-label{font-size:10px;color:rgba(255,255,255,.45);text-transform:uppercase;letter-spacing:.07em;padding:0 2px;}
 .snap-cam-img-wrap{position:relative;width:100%;border:1px solid rgba(255,255,255,.1);border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9;}
-.snap-cam-img-wrap img{width:100%;height:100%;object-fit:contain;display:block;transition:opacity .2s;}
+.snap-cam-img-wrap img{width:100%;height:100%;object-fit:contain;display:block;transition:opacity .2s;filter:grayscale(1);}
 .snap-spinner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}
 .snap-spinner svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -422,16 +426,19 @@ function detectQuality(){
   return 'high';
 }
 
+function camDomId(en,cams,i){return cams.length===1?en.id:en.id+'-'+i;}
 function applyQuality(q){
   if(q===currentQuality)return;
   currentQuality=q;
   enc.forEach(function(en){
-    if(!en.url)return;
-    var base=en.url.replace(/\/+$/,'');
-    var img=document.querySelector('#stream-'+en.id+' img');
-    if(img)img.src=base+QUALITY_SUFFIX[q];
-    var chip=document.getElementById('qchip-'+en.id);
-    if(chip){chip.textContent=QUALITY_LABELS[q];chip.className='stream-quality-chip '+QUALITY_CLASSES[q];}
+    var cams=normalizeCameras(en);
+    cams.forEach(function(cam,i){
+      var id=camDomId(en,cams,i);
+      var img=document.querySelector('#stream-'+id+' .stream-live');
+      if(img&&cam.url)img.src=streamUrl(cam.url);
+      var chip=document.getElementById('qchip-'+id);
+      if(chip){chip.textContent=QUALITY_LABELS[q];chip.className='stream-quality-chip '+QUALITY_CLASSES[q];}
+    });
   });
 }
 
@@ -541,6 +548,7 @@ function streamOkCam(encId,i){
   // mark tile-level dot live
   var d=document.getElementById('dot-'+encId);if(d)d.classList.remove('off');
   streamLastSeen[encId]=Date.now();
+  streamLastSeen[cid]=Date.now();
 }
 function streamErrCam(encId,i){
   var cid=encId+'-'+i;
@@ -557,9 +565,99 @@ function streamErrCam(encId,i){
       od.innerHTML='<svg class="offline-icon" width="38" height="38" viewBox="0 0 38 38" fill="none"><circle cx="19" cy="19" r="17" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-dasharray="4 3"/><line x1="6" y1="6" x2="32" y2="32" stroke="rgba(239,68,68,.4)" stroke-width="1.5" stroke-linecap="round"/></svg><div class="offline-title">Camera offline</div><div class="offline-sub">Last seen: <span id="lastseen-'+cid+'">checking…</span><br>Reconnects automatically</div>';
       s.appendChild(od);
     }
-    var ls=document.getElementById('lastseen-'+cid);if(ls)ls.textContent=new Date().toLocaleTimeString();
+    var ls=document.getElementById('lastseen-'+cid);if(ls)ls.textContent=lastSeenText(cid);
   }
 }
+
+// ── Camera health (each capture agent's /health endpoint) ─────
+var camHealth={};          // "encId-i" -> last health reply
+var footerFromHealth={};   // encId -> true once the footer shows real capture times
+var healthBusy=false;
+
+function lastSeenText(key){return streamLastSeen[key]?new Date(streamLastSeen[key]).toLocaleTimeString():'unknown';}
+function fmtAge(sec){
+  if(sec<60)return sec+'s';
+  if(sec<3600)return Math.floor(sec/60)+'m';
+  return Math.floor(sec/3600)+'h '+Math.floor((sec%3600)/60)+'m';
+}
+async function fetchHealth(base){
+  var ctl=new AbortController();
+  var timer=setTimeout(function(){ctl.abort();},6000);
+  try{
+    var r=await fetch(base.replace(/\/+$/,'')+'/health',{cache:'no-store',signal:ctl.signal});
+    if(!r.ok)return null;
+    var j=await r.json();
+    return(j&&j.status)?j:null;
+  }catch{return null;}
+  finally{clearTimeout(timer);}
+}
+function restoreStream(s,cam){
+  var od=s.querySelector('.tile-offline');if(od)od.remove();
+  var live=s.querySelector('.stream-live');if(!live||!cam)return;
+  live.classList.remove('ready');live.style.display='';
+  live.src=streamUrl(cam.url)+'?t='+Date.now();
+}
+function applyHealth(en,cams,i,h){
+  var multi=cams.length>1;
+  var cid=camDomId(en,cams,i);
+  var s=document.getElementById('stream-'+cid);if(!s)return;
+  var stale=s.querySelector('.tile-stale');
+  var badge=document.getElementById('badge-'+cid);
+  if(h.status==='stale'){
+    if(!stale){stale=document.createElement('div');stale.className='tile-stale';s.appendChild(stale);}
+    stale.textContent='Feed frozen · no new frame for '+fmtAge(Math.round(h.frame_age_sec||0));
+    if(badge){badge.classList.remove('offline');badge.classList.add('stale');}
+    var bt=document.getElementById('badgetxt-'+cid);if(bt)bt.textContent='FROZEN';
+    var pip=document.getElementById('pip-'+cid);if(pip)pip.classList.add('off');
+    var cd=document.getElementById('camdot-'+cid);if(cd)cd.className='cam-status-dot stale';
+    var cs=document.getElementById('camstatus-'+cid);if(cs)cs.textContent='Frozen';
+    return;
+  }
+  if(stale)stale.remove();
+  if(badge)badge.classList.remove('stale');
+  if(h.status==='offline'){if(multi)streamErrCam(en.id,i);else streamError(en.id);return;}
+  var live=s.querySelector('.stream-live');
+  if(live&&live.style.display==='none'){restoreStream(s,cams[i]);}
+  else if(live&&live.classList.contains('ready')){if(multi)streamOkCam(en.id,i);else streamOk(en.id);}
+}
+function updateFooterFromHealth(en,cams,hs){
+  var lEl=document.getElementById('lastcap-'+en.id);
+  var outer=document.getElementById('lastcaptxt-'+en.id);
+  if(!lEl||!outer)return;
+  if(hs.some(function(h){return !h;})){footerFromHealth[en.id]=false;return;}
+  var times=[],warn=false,notes=[];
+  hs.forEach(function(h,i){
+    var lc=h.last_capture,name=cams[i].label||('Camera '+(i+1));
+    if(lc&&lc.status==='saved'){
+      times.push(lc.slot_epoch);
+      if(lc.severity!=='ok'){warn=true;notes.push(name+': '+(lc.flags.join(', ')||lc.severity));}
+    }else if(lc){warn=true;notes.push(name+': '+lc.status.replace(/_/g,' '));}
+    if(h.status!=='ok'){warn=true;notes.push(name+': feed '+h.status);}
+    if(h.ntp_synced===false){warn=true;notes.push(name+': Pi clock not synced');}
+  });
+  footerFromHealth[en.id]=true;
+  outer.firstChild.nodeValue='Last capture: ';
+  var t=times.length?new Date(Math.min.apply(null,times)*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Not yet';
+  lEl.textContent=t+(warn?' ⚠':'');
+  outer.title=notes.join('\n');
+}
+async function pollHealth(){
+  if(healthBusy)return;
+  healthBusy=true;
+  try{
+    await Promise.all(enc.map(async function(en){
+      var cams=normalizeCameras(en);
+      var hs=await Promise.all(cams.map(function(c){return fetchHealth(c.url);}));
+      hs.forEach(function(h,i){
+        var key=en.id+'-'+i;
+        if(h){camHealth[key]=h;applyHealth(en,cams,i,h);}else{delete camHealth[key];}
+      });
+      updateFooterFromHealth(en,cams,hs);
+    }));
+  }finally{healthBusy=false;}
+}
+setInterval(pollHealth,15000);
+
 function renderStreams(en){
   var cams=normalizeCameras(en);
   if(!cams.length){
@@ -593,7 +691,7 @@ function renderStreams(en){
           'onload="this.classList.add(\'ready\');streamOkCam(\''+en.id+'\','+i+')" '+
           'onerror="streamErrCam(\''+en.id+'\','+i+')">'+
         '<div class="stream-live-badge" id="badge-'+cid+'"><span class="live-pip off" id="pip-'+cid+'"></span><span id="badgetxt-'+cid+'">Connecting</span></div>'+
-        '<div class="stream-quality-chip '+qualityChipClass()+'">'+qualityLabel()+'</div>'+
+        '<div class="stream-quality-chip '+qualityChipClass()+'" id="qchip-'+cid+'">'+qualityLabel()+'</div>'+
         '<div class="stream-expand-hint">tap to expand</div>'+
       '</div>'+
     '</div>';
@@ -627,11 +725,12 @@ function render(){
       '</div>'+
       renderStreams(en)+
       '<div class="tile-footer">'+
-        '<span class="tile-footer-item">Last seen: <span id="lastcap-'+en.id+'">Not yet</span></span>'+
+        '<span class="tile-footer-item" id="lastcaptxt-'+en.id+'">Last seen: <span id="lastcap-'+en.id+'">Not yet</span></span>'+
         '<span class="tile-footer-item">Next in <span id="nextcap-'+en.id+'">—</span></span>'+
       '</div>'+
     '</div>';
   }).join('');
+  setTimeout(pollHealth,800);
 }
 
 function streamError(id){
@@ -649,7 +748,7 @@ function streamError(id){
       s.appendChild(od);
     }
     var ls=document.getElementById('lastseen-'+id);
-    if(ls)ls.textContent=new Date().toLocaleTimeString();
+    if(ls)ls.textContent=lastSeenText(id);
   }
 }
 function streamOk(id){
@@ -681,7 +780,7 @@ function updateFooters(){
     var nEl=document.getElementById('nextcap-'+en.id);
     if(nEl&&normalizeCameras(en).length)nEl.textContent=nextStr;
     var lEl=document.getElementById('lastcap-'+en.id);
-    if(lEl&&streamLastSeen[en.id]){
+    if(lEl&&streamLastSeen[en.id]&&!footerFromHealth[en.id]){
       var t=new Date(streamLastSeen[en.id]);
       lEl.textContent=t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
     }
@@ -878,8 +977,8 @@ function loadSnap(){
       var label=document.createElement('div');label.className='snap-cam-label';label.textContent=cam.label||('Camera '+(i+1));
       var imgWrap=document.createElement('div');imgWrap.className='snap-cam-img-wrap';
       var img=document.createElement('img');img.style.opacity='0';
-      img.onload=function(){img.style.opacity='1';loaded++;if(loaded===cams.length)document.getElementById('snap-time').textContent='Last snapshot · '+new Date().toLocaleTimeString();};
-      img.onerror=function(){img.style.opacity='0.3';loaded++;};
+      img.onload=function(){img.style.opacity='1';loaded++;if(loaded===cams.length)setSnapTime(cams);};
+      img.onerror=function(){img.style.opacity='0.3';label.textContent=(cam.label||('Camera '+(i+1)))+' · no frame (feed frozen or offline)';loaded++;if(loaded===cams.length)setSnapTime(cams);};
       img.src=snapShotUrl(cam.url)+'?t='+Date.now();
       imgWrap.appendChild(img);block.appendChild(label);block.appendChild(imgWrap);multi.appendChild(block);
     });
@@ -890,10 +989,21 @@ function loadSnap(){
     var existing2=document.getElementById('snap-multi');if(existing2)existing2.remove();
     wrap.style.display='';singleImg.style.display='';spinner.style.display='flex';
     singleImg.style.opacity='0';
-    singleImg.onload=function(){spinner.style.display='none';singleImg.style.opacity='1';document.getElementById('snap-time').textContent='Last snapshot · '+new Date().toLocaleTimeString();};
-    singleImg.onerror=function(){spinner.style.display='none';singleImg.style.opacity='0.3';document.getElementById('snap-time').textContent='Snapshot unavailable';};
+    singleImg.onload=function(){spinner.style.display='none';singleImg.style.opacity='1';setSnapTime(cams);};
+    singleImg.onerror=function(){spinner.style.display='none';singleImg.style.opacity='0.3';document.getElementById('snap-time').textContent='Snapshot unavailable · feed frozen or offline';};
     singleImg.src=(cams[0]?snapShotUrl(cams[0].url):snapUrl)+'?t='+Date.now();
   }
+}
+// Show the time the camera actually produced the frame (from /health), not the browser's clock.
+function setSnapTime(cams){
+  var el=document.getElementById('snap-time');
+  el.textContent='Last snapshot · '+new Date().toLocaleTimeString();
+  Promise.all(cams.map(function(c){return fetchHealth(c.url);})).then(function(hs){
+    var eps=hs.filter(function(h){return h&&h.frame_epoch;}).map(function(h){return h.frame_epoch;});
+    if(eps.length&&!document.getElementById('snap-bg').hidden){
+      el.textContent='Last snapshot · '+new Date(Math.min.apply(null,eps)*1000).toLocaleTimeString()+' (camera clock)';
+    }
+  });
 }
 function refreshSnap(){document.getElementById('snap-time').textContent='Refreshing…';var m=document.getElementById('snap-multi');if(m)m.remove();loadSnap();}
 function closeSnap(){history.back();}
