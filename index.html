@@ -147,6 +147,12 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans
 .snap-cam-label{font-size:10px;color:rgba(255,255,255,.45);text-transform:uppercase;letter-spacing:.07em;padding:0 2px;}
 .snap-cam-img-wrap{position:relative;width:100%;border:1px solid rgba(255,255,255,.1);border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9;}
 .snap-cam-img-wrap img{width:100%;height:100%;object-fit:contain;display:block;transition:opacity .2s;filter:grayscale(1);}
+.snap-cam-img-wrap video{width:100%;height:100%;object-fit:contain;display:block;filter:grayscale(1);}
+.snap-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;font-size:12px;color:rgba(255,255,255,.5);}
+.snap-nav{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;}
+.snap-nav[hidden]{display:none!important}
+.snap-btn[hidden]{display:none}
+.snap-btn:disabled{opacity:.35;cursor:default}
 .snap-spinner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}
 .snap-spinner svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -185,6 +191,17 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans
   .field-hint{font-size:12px;margin-top:5px}
   .modal-foot{gap:10px;margin-top:24px}
   .btn{padding:13px 22px;font-size:16px;border-radius:10px}
+}
+
+/* Narrow phones: keep the header inside the screen */
+@media(max-width:430px){
+  .hdr{gap:8px}
+  .logo{gap:8px}
+  .logo-icon{width:32px;height:32px}
+  .logo-name{font-size:18px}
+  .hdr-actions{gap:6px}
+  .btn-add{height:38px;padding:0 9px;font-size:12px;white-space:nowrap}
+  .btn-icon{width:38px;height:38px}
 }
 
 /* SPLASH SCREEN */
@@ -379,6 +396,11 @@ body{background:var(--bg);color:var(--text);font-family:'DM Sans',system-ui,sans
         <path d="M14 4A10 10 0 0 1 24 14" stroke="rgba(255,255,255,.6)" stroke-width="2.5" stroke-linecap="round"/>
       </svg>
     </div>
+  </div>
+  <div class="snap-nav" id="snap-nav">
+    <button class="snap-btn" id="vid-earlier" onclick="stepVideo(1)">‹ Earlier</button>
+    <button class="snap-btn" id="snap-mode" onclick="toggleSnapMode()">Show photo</button>
+    <button class="snap-btn" id="vid-later" onclick="stepVideo(-1)">Later ›</button>
   </div>
   <div class="snap-footer">5-minute capture interval</div>
 </div>
@@ -956,7 +978,80 @@ function openSnap(id){
   document.getElementById('snap-name').textContent=en.name;
   document.getElementById('snap-time').textContent='Loading…';
   document.getElementById('snap-bg').hidden=false;
-  loadSnap();
+  snapMode='video';
+  loadVideos();
+}
+// Last recorded clips, played from the Pi (/videos lists them, /video/<name> plays one)
+var snapMode='video', vidIndex=0, vidTimes=[], vidLists=[];
+function snapCams(){
+  var en=_snapEncId?enc.find(function(x){return x.id===_snapEncId;}):null;
+  return en?normalizeCameras(en):[];
+}
+function clearSnapMulti(){
+  var m=document.getElementById('snap-multi');if(!m)return;
+  m.querySelectorAll('video').forEach(function(v){v.onerror=null;v.pause();v.removeAttribute('src');v.load();});   // stop the download too
+  m.remove();
+}
+function updateSnapNav(){
+  var on=snapMode==='video';
+  document.getElementById('vid-earlier').hidden=!on;document.getElementById('vid-later').hidden=!on;
+  document.getElementById('vid-earlier').disabled=vidIndex>=vidTimes.length-1;
+  document.getElementById('vid-later').disabled=vidIndex<=0;
+  document.getElementById('snap-mode').textContent=on?'Show photo':'Show videos';
+}
+async function fetchVideos(base){
+  var ctl=new AbortController();var timer=setTimeout(function(){ctl.abort();},8000);
+  try{
+    var r=await fetch(base.replace(/\/+$/,'')+'/videos',{cache:'no-store',signal:ctl.signal});
+    return r.ok?((await r.json()).videos||[]):null;
+  }catch{return null;}
+  finally{clearTimeout(timer);}
+}
+async function loadVideos(){
+  var forEnc=_snapEncId,cams=snapCams();
+  document.getElementById('snap-img-wrap').style.display='none';
+  clearSnapMulti();vidIndex=0;vidTimes=[];updateSnapNav();
+  document.getElementById('snap-time').textContent='Loading videos…';
+  var lists=await Promise.all(cams.map(function(c){return fetchVideos(c.url);}));
+  if(_snapEncId!==forEnc||snapMode!=='video')return;      // closed or switched meanwhile
+  vidLists=lists;
+  var seen={};
+  lists.forEach(function(l){(l||[]).forEach(function(v){seen[v.slot_epoch]=1;});});
+  vidTimes=Object.keys(seen).map(Number).sort(function(a,b){return b-a;});
+  showVideos();
+}
+function showVideos(){
+  var cams=snapCams(),t=vidTimes[vidIndex];
+  clearSnapMulti();updateSnapNav();
+  var when=t?new Date(t*1000):null;
+  document.getElementById('snap-time').textContent=when?((vidIndex?'Video':'Latest video')+' · '+when.toLocaleDateString([],{day:'numeric',month:'short'})+', '+when.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})):'No videos to show';
+  var multi=document.createElement('div');multi.className='snap-multi';multi.id='snap-multi';
+  cams.forEach(function(cam,i){
+    var block=document.createElement('div');block.className='snap-cam-block';
+    var label=document.createElement('div');label.className='snap-cam-label';label.textContent=cam.label||('Camera '+(i+1));
+    var wrap=document.createElement('div');wrap.className='snap-cam-img-wrap';
+    var note=function(msg){wrap.textContent='';var n=document.createElement('div');n.className='snap-none';n.textContent=msg;wrap.appendChild(n);};
+    var clip=(vidLists[i]||[]).find(function(v){return v.slot_epoch===t;});
+    if(!vidLists[i])note('Could not reach this camera\'s videos');
+    else if(!clip)note(t?'No video from this camera at this time':'No videos recorded yet');
+    else{
+      var v=document.createElement('video');
+      v.controls=true;v.muted=true;v.autoplay=true;v.loop=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
+      v.onerror=function(){note('This video could not be played');};
+      v.src=cam.url.replace(/\/+$/,'')+'/video/'+encodeURIComponent(clip.name);
+      wrap.appendChild(v);
+    }
+    block.appendChild(label);block.appendChild(wrap);multi.appendChild(block);
+  });
+  document.getElementById('snap-bg').insertBefore(multi,document.getElementById('snap-nav'));
+}
+function stepVideo(d){
+  var n=vidIndex+d;if(n<0||n>=vidTimes.length)return;
+  vidIndex=n;showVideos();
+}
+function toggleSnapMode(){
+  snapMode=snapMode==='video'?'photo':'video';
+  refreshSnap();
 }
 function loadSnap(){
   var en=_snapEncId?enc.find(function(x){return x.id===_snapEncId;}):null;
@@ -983,7 +1078,7 @@ function loadSnap(){
       imgWrap.appendChild(img);block.appendChild(label);block.appendChild(imgWrap);multi.appendChild(block);
     });
     // insert multi before snap-footer
-    document.getElementById('snap-bg').insertBefore(multi,document.querySelector('.snap-footer'));
+    document.getElementById('snap-bg').insertBefore(multi,document.getElementById('snap-nav'));
   }else{
     // single camera
     var existing2=document.getElementById('snap-multi');if(existing2)existing2.remove();
@@ -996,18 +1091,22 @@ function loadSnap(){
 }
 // Show the time the camera actually produced the frame (from /health), not the browser's clock.
 function setSnapTime(cams){
+  if(snapMode!=='photo')return;      // switched to videos while the photo was loading
   var el=document.getElementById('snap-time');
   el.textContent='Last snapshot · '+new Date().toLocaleTimeString();
   Promise.all(cams.map(function(c){return fetchHealth(c.url);})).then(function(hs){
     var eps=hs.filter(function(h){return h&&h.frame_epoch;}).map(function(h){return h.frame_epoch;});
-    if(eps.length&&!document.getElementById('snap-bg').hidden){
+    if(eps.length&&snapMode==='photo'&&!document.getElementById('snap-bg').hidden){
       el.textContent='Last snapshot · '+new Date(Math.min.apply(null,eps)*1000).toLocaleTimeString()+' (camera clock)';
     }
   });
 }
-function refreshSnap(){document.getElementById('snap-time').textContent='Refreshing…';var m=document.getElementById('snap-multi');if(m)m.remove();loadSnap();}
+function refreshSnap(){
+  document.getElementById('snap-time').textContent='Refreshing…';clearSnapMulti();updateSnapNav();
+  if(snapMode==='video')loadVideos();else loadSnap();
+}
 function closeSnap(){history.back();}
-function _closeSnap(){document.getElementById('snap-bg').hidden=true;document.getElementById('snap-img').src='';var m=document.getElementById('snap-multi');if(m)m.remove();snapUrl='';_snapEncId=null;}
+function _closeSnap(){document.getElementById('snap-bg').hidden=true;document.getElementById('snap-img').src='';clearSnapMulti();snapUrl='';_snapEncId=null;}
 
 // theme
 function toggleTheme(){

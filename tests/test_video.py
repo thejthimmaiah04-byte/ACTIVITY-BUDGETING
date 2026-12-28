@@ -160,3 +160,23 @@ def test_each_verified_clip_gets_one_sheet_row(make_agent, tmp_path):
     assert len(agent.watcher.rows) == 2 and len(agent.video_remote.copies) == 1
     row = agent.watcher.rows[-1]
     assert (row["type"], row["timestamp"], row["camera_id"], row["file_id"]) == ("video", "2026-01-02 10:05", "cam1", "FAKEID")
+
+
+def test_app_can_list_and_play_clips(make_agent):
+    agent, _, _ = make_agent(LIVE, **VIDEO)
+    client = capture_agent.create_app(agent).test_client()
+    assert client.get("/videos").get_json() == {"videos": []}
+    day = os.path.join(agent.video_dir, "2026-01-02")
+    os.makedirs(day)
+    old, new = "T-1-cam1-10-05-2026-01-02.mp4", "T-1-cam1-10-10-2026-01-02.mp4"
+    for name in (old, new, new + ".part", old[:-4] + ".uploaded"):
+        with open(os.path.join(day, name), "wb") as f:
+            f.write(b"0123456789")
+    r = client.get("/videos")
+    videos = r.get_json()["videos"]
+    assert [v["name"] for v in videos] == [new, old] and videos[0]["slot_epoch"] - videos[1]["slot_epoch"] == 300
+    assert r.headers["Access-Control-Allow-Origin"] == "*"
+    r = client.get("/video/" + new, headers={"Range": "bytes=2-4"})     # iPhones refuse to play without this
+    assert (r.status_code, r.data, r.mimetype) == (206, b"234", "video/mp4")
+    for bad in ("T-1-cam1-10-15-2026-01-02.mp4", new + ".part", "..%2F..%2Fconfig.json", "state.json"):
+        assert client.get("/video/" + bad).status_code == 404

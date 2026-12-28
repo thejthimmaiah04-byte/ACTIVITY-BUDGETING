@@ -42,7 +42,8 @@ from guard import FrameGuard, clock_text  # noqa: E402
 from state import StateStore, atomic_write  # noqa: E402
 import video  # noqa: E402
 
-AGENT_VERSION = "2.3.1"
+AGENT_VERSION = "2.4.0"
+VIDEO_NAME = re.compile(r"^[\w-]+-(\d{2})-(\d{2})-(\d{4}-\d{2}-\d{2})\.mp4$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -910,6 +911,20 @@ class Agent:
             log(f"[video] no clip for {dt.strftime('%H:%M')}: {error}")
         return None
 
+    def recent_videos(self, limit=24):
+        """Finished clips still on the Pi, newest first."""
+        found = []
+        for day in sorted(os.listdir(self.video_dir), reverse=True) if os.path.isdir(self.video_dir) else []:
+            folder = os.path.join(self.video_dir, day)
+            for name in os.listdir(folder) if os.path.isdir(folder) else []:
+                m = VIDEO_NAME.match(name)
+                if m:
+                    t = datetime.strptime("-".join(m.groups()), "%H-%M-%Y-%m-%d")
+                    found.append({"name": name, "slot_epoch": int(t.timestamp())})
+            if len(found) >= limit:
+                break
+        return sorted(found, key=lambda v: v["slot_epoch"], reverse=True)[:limit]
+
     def _video_row(self, path, folder):
         name = os.path.basename(path)
         hh, mm, date = re.search(r"-(\d{2})-(\d{2})-(\d{4}-\d{2}-\d{2})\.mp4$", name).groups()
@@ -1152,7 +1167,7 @@ class Agent:
 
 # ── Web app ───────────────────────────────────────────────────────────────
 def create_app(agent):
-    from flask import Flask, Response, jsonify
+    from flask import Flask, Response, jsonify, send_file
 
     app = Flask(__name__)
     buf = agent.buffer
@@ -1199,6 +1214,21 @@ def create_app(agent):
             return Response("camera feed unavailable", status=503, headers={"Cache-Control": "no-store"})
         return Response(frame, mimetype="image/jpeg",
                         headers={"Cache-Control": "no-store", "X-Frame-Age": str(round(age, 2))})
+
+    @app.route("/videos")
+    def videos():
+        resp = jsonify({"videos": agent.recent_videos()})
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/video/<name>")
+    def video_file(name):
+        m = VIDEO_NAME.match(name)
+        path = os.path.join(agent.video_dir, m.group(3), name) if m else None
+        if not path or not os.path.isfile(path):
+            return Response("no such video", status=404, headers={"Cache-Control": "no-store"})
+        return send_file(os.path.abspath(path), mimetype="video/mp4", conditional=True, max_age=3600)    # phones ask for parts
 
     @app.route("/health")
     def health():

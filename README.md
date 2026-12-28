@@ -6,7 +6,7 @@ Remote behavioural monitoring for the Liana Trust enclosures. A Raspberry Pi pul
 Tapo camera --RTSP--> Pi: capture_agent.py (one per camera)
                          |-- every 5 min on the clock: greyscale PNG + colour JPEG + sidecar JSON + QA row
                          |-- uploader: copy to Drive, verify hash, log to Sheet, then prune after 3 days
-                         |-- /stream /snapshot /health (Flask) --Cloudflare tunnel--> web app (GitHub Pages)
+                         |-- /stream /snapshot /videos /health (Flask) --Cloudflare tunnel--> web app (GitHub Pages)
 nightly: qa_report.py compares Drive against the 288 expected slots per camera
 ```
 
