@@ -979,6 +979,7 @@ function openSnap(id){
   document.getElementById('snap-time').textContent='Loading…';
   document.getElementById('snap-bg').hidden=false;
   snapMode='video';
+  pauseLive();
   loadVideos();
 }
 // Last recorded clips, played from the Pi (/videos lists them, /video/<name> plays one)
@@ -986,6 +987,16 @@ var snapMode='video', vidIndex=0, vidTimes=[], vidLists=[];
 function snapCams(){
   var en=_snapEncId?enc.find(function(x){return x.id===_snapEncId;}):null;
   return en?normalizeCameras(en):[];
+}
+// The live views share the Pi's upload with the clips, so they rest while the capture screen is open
+function pauseLive(){
+  document.querySelectorAll('.stream-live[src]').forEach(function(i){i.dataset.src=i.getAttribute('src');i.removeAttribute('src');});
+}
+function resumeLive(){
+  document.querySelectorAll('.stream-live[data-src]').forEach(function(i){
+    if(!i.hasAttribute('src'))i.src=i.dataset.src;
+    i.removeAttribute('data-src');
+  });
 }
 function clearSnapMulti(){
   var m=document.getElementById('snap-multi');if(!m)return;
@@ -1038,6 +1049,7 @@ function showVideos(){
       var v=document.createElement('video');
       v.controls=true;v.muted=true;v.autoplay=true;v.loop=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
       v.onerror=function(){note('This video could not be played');};
+      v.addEventListener('canplay',function(){v.play().catch(function(){});},{once:true});   // do not wait for the whole clip
       v.src=cam.url.replace(/\/+$/,'')+'/video/'+encodeURIComponent(clip.name);
       wrap.appendChild(v);
     }
@@ -1106,7 +1118,7 @@ function refreshSnap(){
   if(snapMode==='video')loadVideos();else loadSnap();
 }
 function closeSnap(){history.back();}
-function _closeSnap(){document.getElementById('snap-bg').hidden=true;document.getElementById('snap-img').src='';clearSnapMulti();snapUrl='';_snapEncId=null;}
+function _closeSnap(){resumeLive();document.getElementById('snap-bg').hidden=true;document.getElementById('snap-img').src='';clearSnapMulti();snapUrl='';_snapEncId=null;}
 
 // theme
 function toggleTheme(){
