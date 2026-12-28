@@ -70,7 +70,7 @@ The suite runs the real agent against synthetic ffmpeg video (needs `ffmpeg` on 
 
 ## Known limits
 
-- Cloudflare quick-tunnel URLs change when the tunnel restarts; `config.json` is updated by a script on the Pi, which adds a commit each time. A permanent named tunnel would remove that.
+- Cloudflare quick-tunnel URLs change when the tunnel restarts; `config.json` is updated by `agent/tunnel.py` on the Pi, which adds a commit each time. It also replaces a tunnel that Cloudflare has deleted (install with `deploy/install_tunnel.sh`). A permanent named tunnel would remove that.
 - The repository is public. Apps Script URL and Drive folder ID are in its history, so protect the log endpoint as described in [docs/APPS_SCRIPT.md](docs/APPS_SCRIPT.md).
 - Greyscale is derived from a lossy JPEG video frame, not a raw sensor image. Resolution and compression are set by the camera's stream.
 - The web app itself has no automated browser test yet. It was exercised manually against live, frozen, offline and recovering feeds.
