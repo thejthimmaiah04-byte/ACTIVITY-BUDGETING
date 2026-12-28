@@ -1,7 +1,10 @@
 import json
 import os
+import threading
 import time
 from types import SimpleNamespace
+
+import pytest
 
 import capture_agent
 from conftest import needs_ffmpeg, wait_for
@@ -27,10 +30,46 @@ class Runner:
 def test_rclone_copy_targets_the_folder_under_the_drive_root():
     run = Runner()
     ok = capture_agent.Rclone("ROOTID", runner=run).copy("/data/2026-01-01/a.png", "images/D-4/2026-01-01")
-    args = run.calls[0][0]
+    args = run.calls[-1][0]
     assert ok and args[:2] == ["rclone", "copy"]
     assert "gdrive:images/D-4/2026-01-01" in args
     assert args[args.index("--drive-root-folder-id") + 1] == "ROOTID"
+
+
+def test_rclone_creates_each_folder_once_before_copying():
+    run = Runner()
+    rc = capture_agent.Rclone("R", runner=run)
+    rc.copy("/d/a.png", "f")
+    rc.copy("/d/b.png", "f")
+    assert [c[0][1] for c in run.calls] == ["mkdir", "copy", "copy"]
+
+
+def test_rclone_does_not_copy_when_the_folder_cannot_be_created():
+    run = Runner(returncode=1)
+    rc = capture_agent.Rclone("R", runner=run)
+    assert rc.copy("/d/a.png", "f") is False
+    assert rc.copy("/d/a.png", "f") is False
+    assert [c[0][1] for c in run.calls] == ["mkdir", "mkdir"]      # tried again, not remembered
+
+
+@pytest.mark.skipif(capture_agent.fcntl is None, reason="file locks need Linux")
+def test_two_cameras_never_create_a_folder_at_the_same_time():
+    active, overlaps = [], []
+
+    def slow(args, **kw):
+        active.append(1)
+        overlaps.append(len(active))
+        time.sleep(0.2)
+        active.pop()
+        return SimpleNamespace(returncode=0, stdout="")
+
+    agents = [capture_agent.Rclone("R", runner=slow) for _ in range(2)]
+    threads = [threading.Thread(target=a.ensure_folder, args=("f",)) for a in agents]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert overlaps == [1, 1]
 
 
 def test_rclone_verify_uses_hash_check_one_way_for_just_that_file():

@@ -7,9 +7,16 @@
   "gdrive_root": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
   "apps_script_url": "YOUR_APPS_SCRIPT_WEB_APP_URL",
   "apps_script_secret": "",
+  "alerts_url": "",
+  "alerts_secret": "",
+  "tapo_cloud_password": "",
   "interval_sec": 300,
   "rotate_180": true,
   "stale_after_sec": 10,
   "save_color_original": true,
-  "keep_local_days": 3
+  "keep_local_days": 3,
+  "video_drive_root": "",
+  "video_folder": "V-02",
+  "video_seconds": 30,
+  "video_every_sec": 300
 }

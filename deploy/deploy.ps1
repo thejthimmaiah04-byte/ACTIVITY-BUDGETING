@@ -19,10 +19,16 @@ Copy-Item "$repo\agent" $stage -Recurse
 Copy-Item "$repo\deploy" $stage -Recurse
 Copy-Item "$ConfigDir\*.json" "$stage\cameras"
 Get-ChildItem $stage -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
-tar -czf $bundle -C $stage .
+Remove-Item $bundle -Force -ErrorAction SilentlyContinue   # never send an old one
+# Windows' own tar: the one from Git reads "C:" as a computer name
+& "$env:SystemRoot\System32\tar.exe" -czf $bundle -C $stage .
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $bundle)) { throw "Could not pack the files. Nothing was sent to the Pi." }
 
 scp $bundle "${Pi}:ethogrid-bundle.tgz"
+if ($LASTEXITCODE -ne 0) { throw "Could not copy to the Pi. Nothing was changed there." }
 ssh $Pi "mkdir -p ethogrid && tar -xzf ethogrid-bundle.tgz -C ethogrid && rm ethogrid-bundle.tgz && sed -i 's/\r$//' ethogrid/deploy/*.sh && bash ethogrid/deploy/install.sh"
 
+$installed = $LASTEXITCODE
 Remove-Item $stage -Recurse -Force
 Remove-Item $bundle -Force
+if ($installed -ne 0) { throw "The install on the Pi reported a problem. See the messages above." }

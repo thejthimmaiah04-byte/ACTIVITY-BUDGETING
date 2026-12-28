@@ -41,6 +41,8 @@ sudo tee /etc/systemd/system/ethogrid@.service >/dev/null <<UNIT
 Description=EthoGrid capture agent (%i)
 After=network-online.target
 Wants=network-online.target
+# Never give up restarting
+StartLimitIntervalSec=0
 
 [Service]
 User=$USER_NAME
@@ -48,6 +50,10 @@ WorkingDirectory=$ROOT
 ExecStart=/usr/bin/python3 -u $ROOT/agent/capture_agent.py --config $ROOT/cameras/%i.json
 Restart=always
 RestartSec=10
+# The agent reports every 15 s; if it hangs for 2 minutes systemd restarts it
+WatchdogSec=120
+NotifyAccess=main
+TimeoutStopSec=15
 NoNewPrivileges=true
 
 [Install]
@@ -82,6 +88,11 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+# If the whole Pi hangs, its hardware watchdog restarts it
+sudo mkdir -p /etc/systemd/system.conf.d
+printf '[Manager]\nRuntimeWatchdogSec=14\n' | sudo tee /etc/systemd/system.conf.d/ethogrid-watchdog.conf >/dev/null
+sudo systemctl daemon-reexec
+
 sudo systemctl daemon-reload
 for s in $LEGACY; do sudo systemctl disable "$s" 2>/dev/null || true; done
 for cfg in cameras/*.json; do
@@ -99,5 +110,10 @@ for cfg in cameras/*.json; do
   port="$(python3 -c "import json,sys; print(json.load(open('$cfg'))['port'])")"
   echo "--- $name (port $port): $(systemctl is-active ethogrid@"$name")"
   curl -s --max-time 5 "http://localhost:$port/health" | python3 -c "import json,sys; h=json.load(sys.stdin); print('status:', h['status'], '| frame age:', h['frame_age_sec'], '| version:', h['agent_version'], '| ntp:', h['ntp_synced'])" || echo "health endpoint not answering yet"
+done
+for cfg in cameras/*.json; do
+  case "$cfg" in *.example.json) continue;; esac
+  python3 -c "import json,sys; sys.exit(0 if json.load(open('$cfg')).get('alerts_url') else 1)" \
+    || echo "WARNING: $cfg has no alerts_url. NO EMAILS WILL BE SENT. See docs/ALERTS.md"
 done
 echo "Done. Roll back with: bash $ROOT/deploy/rollback.sh"

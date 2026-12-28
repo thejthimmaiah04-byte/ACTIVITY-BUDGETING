@@ -40,7 +40,7 @@ def test_config_json_is_well_formed():
 
 
 CREDENTIAL_PATTERNS = {
-    "rtsp credentials": re.compile(r"rtsp://(?!USER:PASS@|u:p@|CAMERA_USER:CAMERA_PASS@|\[)[^\s:@/]+:[^\s@/]+@"),
+    "rtsp credentials": re.compile(r"rtsp:" r"//(?!USER:PASS@|u:p@|CAMERA_USER:CAMERA_PASS@|\[)[^\s:@/]+:[^\s@/]+@"),
     "github token": re.compile(r"\b(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b"),
     "google api key": re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}\b"),
     "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

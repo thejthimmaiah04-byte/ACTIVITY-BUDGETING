@@ -33,7 +33,7 @@ Fill in every `[ ]` before data is used for analysis, and update the change log 
 
 | When | Check | Where |
 | --- | --- | --- |
-| Daily | Nightly QA report completeness is at least 95% for each camera | `images/<enclosure>/<date>/qa/` |
+| Daily | The 08:00 email says 288 of 288 for each camera. If no email arrives, check the watcher | Email; full report in `images/<enclosure>/<date>/qa/` |
 | Daily | App shows both cameras Live and no warning mark beside "Last capture" | EthoGrid app |
 | Weekly | Open a few `originals/` images: lens clean, view unchanged, reference object in place | Drive |
 | Weekly | Disk space on the Pi (`df -h`) and `pending_uploads` is 0 | Pi / `/health` |
@@ -43,7 +43,7 @@ Fill in every `[ ]` before data is used for analysis, and update the change log 
 
 - Exclude images with `severity = fail`.
 - Treat `warn` images as usable unless the analysis is brightness-sensitive. State the rule: [ ]
-- Exclude days with completeness below [ ]%.
+- Target completeness is 100% (288 of 288 per camera per day). Report every gap; do not fill it.
 - Exclude periods listed in the change log as "camera moved" or "lens cleaned" from before/after comparisons, or analyse them separately.
 
 ## Change log
@@ -54,4 +54,6 @@ Record every physical or software change. Software versions are in each sidecar 
 | --- | --- | --- |
 | 2026-10-29 | Camera ID added to filenames (`cam1` / `cam2`) so the two cameras no longer overwrite each other | |
 | 2026-10-31 | Both D-4 cameras rotated 180 degrees in software (mounted upside down) | |
+| 2026-11-18 00:22 to 13:06 | cam2 frozen. Copies of the 00:21:56 picture were saved from 00:28 to 09:19 (found by file size; confirm with `audit_duplicates.py`), then nothing until 13:06. **Exclude.** | |
+| 2026-12-09 00:56 to [restart time] | cam2 frozen. Every image from 01:02 is a copy of the 00:56:11 picture. **Exclude.** | |
 | | | |

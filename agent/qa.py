@@ -1,6 +1,7 @@
 """Pure image-QA helpers (no Flask, no ffmpeg) so they are easy to unit test.
 
-None of these functions ever decide to delete an image. They only describe it.
+None of these functions decide whether to keep an image (guard.py does that).
+They only describe it.
 """
 import hashlib
 
@@ -13,7 +14,7 @@ NEAR_DUP_BITS = 2      # dHash hamming distance <= this vs previous capture
 MIN_BYTES = 5_000      # a real 1080p JPEG frame is far larger than this
 
 FAIL_FLAGS = {"duplicate_frame", "flat", "tiny_file", "decode_error"}
-WARN_FLAGS = {"dark", "overexposed", "near_identical"}
+WARN_FLAGS = {"dark", "overexposed", "near_identical", "late_picture", "damaged_picture", "clock_unsynced"}
 
 
 def sha256_bytes(data):

@@ -149,7 +149,7 @@ def test_dead_stream_clears_frame_and_is_never_saved(make_agent):
 
 
 @needs_ffmpeg
-def test_frozen_feed_is_flagged_as_duplicate(tmp_path, make_agent):
+def test_frozen_feed_is_rejected_not_saved_again(tmp_path, make_agent):
     noise = Image.effect_noise((640, 360), 80).convert("RGB")
     still = tmp_path / "noise.jpg"
     noise.save(still, quality=90)
@@ -158,10 +158,9 @@ def test_frozen_feed_is_flagged_as_duplicate(tmp_path, make_agent):
     first = agent.capture_once(1_700_000_000)
     time.sleep(0.4)
     second = agent.capture_once(1_700_000_300)
-    assert "duplicate_frame" not in first["flags"]
-    assert "duplicate_frame" in second["flags"] and second["severity"] == "fail"
-    assert agent.counters["flagged"] >= 1
-    assert len(png_files(agent)) == 2  # flagged images are kept, never deleted
+    assert first and second is None
+    assert agent.last_capture["status"] == "rejected_duplicate_frame"
+    assert len(png_files(agent)) == 1
 
 
 @needs_ffmpeg
@@ -237,7 +236,8 @@ def test_prune_removes_only_verified_and_logged_files_past_retention(make_agent)
     agent, remote, sheet = make_agent(LIVE, keep_local_days=1)
     assert wait_for(lambda: has_frame(agent))
     agent.capture_once(1_700_000_000)
-    agent.capture_once(1_700_000_300)
+    time.sleep(0.5)
+    assert agent.capture_once(1_700_000_300)
     pngs = sorted(png_files(agent))
     # first image verified+logged and old; second never uploaded
     agent.upload_pending()

@@ -47,5 +47,21 @@ def test_qa_rows_are_summarised():
 def test_markdown_marks_cameras_below_threshold():
     ok = q.analyze(names("D-4", "cam1", "2026-11-01", q.expected_slots(300)), "D-4", "cam1", "2026-11-01", 300, [])
     bad = q.analyze([], "D-4", "cam2", "2026-11-01", 300, [])
-    md = q.render_markdown([ok, bad], 0.95)
-    assert "288 / 288" in md and "BELOW THRESHOLD" in md and "00:00 to 23:55" in md
+    md = q.render_markdown([ok, bad], 1.0)
+    assert "288 / 288" in md and "BELOW TARGET" in md and "00:00 to 23:55" in md
+
+
+def test_duplicates_and_blank_pictures_do_not_count():
+    files = {n: f"h{i}" for i, n in enumerate(names("D-4", "cam2", "2026-12-09", q.expected_slots(300)))}
+    for n in names("D-4", "cam2", "2026-12-09", ["01-05", "01-10"]):
+        files[n] = files["D-4-cam2-01-00-2026-12-09.png"]
+    del files["D-4-cam2-05-00-2026-12-09.png"], files["D-4-cam2-06-00-2026-12-09.png"]
+    rows = [{"time_local": "2026-12-09T02:00:00+05:30", "status": "saved", "severity": "fail", "flags": "flat"},
+            {"time_local": "2026-12-09T05:00:00+05:30", "status": "skipped_stale", "severity": "fail", "flags": ""}]
+    res = q.analyze(files, "D-4", "cam2", "2026-12-09", 300, rows)
+    assert res["present"] == 283 and res["duplicates"] == 2
+    assert res["causes"]["01-05"] == "duplicate of 01:00" and "flat" in res["causes"]["02-00"]
+    assert "stopped sending" in res["causes"]["05-00"] and "not running" in res["causes"]["06-00"]
+    assert "BELOW TARGET" in q.render_markdown([res], 1.0)
+    sent = q.watcher_report([res], "2026-12-09")
+    assert sent["cameras"][0]["valid"] == 283 and sent["cameras"][0]["gaps"][0] == "01:05 to 01:10"
