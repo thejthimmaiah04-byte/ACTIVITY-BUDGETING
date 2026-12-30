@@ -41,8 +41,9 @@ from faults import FaultTracker  # noqa: E402
 from guard import FrameGuard, clock_text  # noqa: E402
 from state import StateStore, atomic_write  # noqa: E402
 import video  # noqa: E402
+from alert_log import AlertLog  # noqa: E402
 
-AGENT_VERSION = "2.4.0"
+AGENT_VERSION = "2.5.0"
 VIDEO_NAME = re.compile(r"^[\w-]+-(\d{2})-(\d{2})-(\d{4}-\d{2}-\d{2})\.mp4$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -410,6 +411,7 @@ class Agent:
         self.lock = threading.Lock()
         self.state_dir = os.path.join(cfg["capture_dir"], "_state")
         self.store = StateStore(os.path.join(self.state_dir, "state.json"))
+        self.alert_log = AlertLog(os.path.join(self.state_dir, "alerts.json"))
         self.guard = FrameGuard(self.store, self.state_dir, cfg["rotate_180"], cfg["min_scene_change"])
         self.faults = FaultTracker(self.store)
         self.watcher = watcher or Watcher(cfg["alerts_url"], cfg["alerts_secret"],
@@ -725,6 +727,19 @@ class Agent:
                     oldest = t if oldest is None else min(oldest, t)
         return 0 if oldest is None else time.time() - oldest
 
+    FAULT_TITLES = {"offline": "Camera disconnected", "frozen": "Picture frozen", "error": "Pictures cannot be saved"}
+
+    def log_fault(self):
+        """Keep the app's alert list in step with the current fault."""
+        f = self.faults.fault
+        kind = None
+        if f:
+            kind = {"offline": "offline", "skipped_no_frame": "offline", "error": "error"}.get(f["reason"], "frozen")
+            reason = self.REASONS.get(f["reason"], f["reason"])
+            lost = f" Pictures lost so far: {f['lost']}." if f["lost"] else ""
+            self.alert_log.begin(kind, self.FAULT_TITLES[kind], reason[0].upper() + reason[1:] + "." + lost)
+        self.alert_log.end(*[k for k in self.FAULT_TITLES if k != kind])
+
     def check_conditions(self):
         """Problems that will cost pictures later if nobody acts. One email each, then daily."""
         free_mb = shutil.disk_usage(self.cfg["capture_dir"]).free // 2**20
@@ -751,6 +766,11 @@ class Agent:
         active = dict(self.store.get("conditions", {}))
         before = dict(active)
         for key, (bad, title, text) in checks.items():
+            if key != "video":          # record_slot reports those at once
+                if bad:
+                    self.alert_log.begin(key, title[0].upper() + title[1:], text, "warning")
+                else:
+                    self.alert_log.end(key)
             if bad and now - active.get(key, 0) >= 86400:
                 active[key] = now
                 self.alert(title, [text])
@@ -896,12 +916,15 @@ class Agent:
                                   rotate=self.cfg["rotate_180"], stop=self.stop_event)
                 self.video.update(saved=self.video["saved"] + 1, lost_in_a_row=0, last=os.path.basename(path))
                 self.store.update(last_video_slot=int(slot))
+                self.alert_log.end("video")
                 log(f"[video] {os.path.basename(path)} saved ({os.path.getsize(path) // 1024} KB)")
                 self.video_event.set()
                 return path
             except video.ClipError as exc:
                 error = str(exc)
                 log(f"[video] trying again: {error}")
+                if "frozen" in error:
+                    self.alert_log.begin("video", "Video frozen", f"The {dt.strftime('%H:%M')} video was stopped because {error}. Trying again.")
             if time.time() + 30 + seconds > slot + self.cfg["video_every_sec"]:
                 break
             self.stop_event.wait(10)
@@ -909,6 +932,8 @@ class Agent:
             self.video.update(lost=self.video["lost"] + 1, lost_in_a_row=self.video["lost_in_a_row"] + 1,
                               last_error=error)
             log(f"[video] no clip for {dt.strftime('%H:%M')}: {error}")
+            self.alert_log.begin("video", "Video frozen" if "frozen" in error else "Video not recorded",
+                                 f"There is no video for {dt.strftime('%H:%M')}: {error}.")
         return None
 
     def recent_videos(self, limit=24):
@@ -1002,6 +1027,7 @@ class Agent:
             "clock_lag_sec": self.store.get("clock_offset"),
             "fault": self.faults.fault,
             "video": dict(self.video, enabled=bool(self.cfg["video_drive_root"])),
+            "alerts_version": self.alert_log.version,
             "alerts_configured": self.watcher.configured,
             "alerts_queued": len(self.watcher.queued()),
         }
@@ -1063,6 +1089,7 @@ class Agent:
                     bad_since = bad_since or time.monotonic()
                     if time.monotonic() - bad_since > 15 and not self.faults.fault:
                         self.faults.fail(time.time(), status)
+                self.log_fault()
                 if self.clock_ready:
                     self.repair()
                 if self.clock_ready and time.monotonic() - last_check > 60:
@@ -1229,6 +1256,13 @@ def create_app(agent):
         if not path or not os.path.isfile(path):
             return Response("no such video", status=404, headers={"Cache-Control": "no-store"})
         return send_file(os.path.abspath(path), mimetype="video/mp4", conditional=True, max_age=3600)    # phones ask for parts
+
+    @app.route("/alerts")
+    def alert_list():
+        resp = jsonify({"alerts": agent.alert_log.latest()})
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     @app.route("/health")
     def health():

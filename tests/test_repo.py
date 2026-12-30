@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -71,3 +72,10 @@ def test_inline_javascript_has_no_syntax_errors(tmp_path):
         p.write_text(code, encoding="utf-8")
         r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_app_alert_list():
+    if shutil.which("node") is None:
+        pytest.skip("node not installed")
+    r = subprocess.run(["node", os.path.join(ROOT, "tests", "alerts_test.js")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

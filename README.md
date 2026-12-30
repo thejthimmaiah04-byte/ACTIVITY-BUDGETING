@@ -29,7 +29,7 @@ Details: [docs/ALERTS.md](docs/ALERTS.md), [docs/DATA_DICTIONARY.md](docs/DATA_D
 
 | Path | Purpose |
 | --- | --- |
-| `index.html`, `manifest.json`, `sw.js`, `config.json` | The web app and its enclosure list |
+| `index.html`, `alerts.js`, `manifest.json`, `sw.js`, `config.json` | The web app, its alert list and its enclosure list |
 | `agent/capture_agent.py` | The capture agent (replaces the old `capture.py`, `capture2.py`, `capture3.py`) |
 | `agent/qa.py` | Image-quality metrics and flags |
 | `agent/guard.py`, `agent/clock_reader.py` | Decide whether a picture is new; read the camera's burned-in clock |
@@ -74,3 +74,9 @@ The suite runs the real agent against synthetic ffmpeg video (needs `ffmpeg` on 
 - The repository is public. Apps Script URL and Drive folder ID are in its history, so protect the log endpoint as described in [docs/APPS_SCRIPT.md](docs/APPS_SCRIPT.md).
 - Greyscale is derived from a lossy JPEG video frame, not a raw sensor image. Resolution and compression are set by the camera's stream.
 - The web app itself has no automated browser test yet. It was exercised manually against live, frozen, offline and recovering feeds.
+
+## Alerts in the app
+
+The bell lists problems for 30 days: frozen or missing videos, frozen pictures, disconnected cameras, late uploads and lost connections. Problems that cost pictures or videos also sound an alarm every 20 seconds, for up to 10 minutes, until someone opens the bell or presses Silence. The alarm works only while the app is running, and phones need one tap in the app before they allow sound. A closed app cannot sound an alarm; the emails in `docs/ALERTS.md` cover that.
+
+From agent 2.5.0 each Pi service keeps its own alert history (`/alerts`), so the app also shows what happened while it was closed. With older agents the app lists only what it saw itself.
