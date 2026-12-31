@@ -19,7 +19,13 @@ b=A.load(null);see(b,{status:'ok',pending_uploads:20},1);assert.equal(A.unread(b
 // the Pi's list: old history arrives read, a current problem rings, repeats add nothing, then it ends
 const T=1.8e12,s=T/1000,old={id:'1-frozen',kind:'frozen',title:'x',text:'x',start:s-90,end:s-60},cur={id:'2-video',kind:'video',title:'Video frozen',text:'y',start:s-5,end:null};
 b=A.load(null);A.merge(b,'e/c1','Cam 1',[cur,old],T);A.merge(b,'e/c1','Cam 1',[cur,old],T);
-assert.equal(b.items.length,2);assert.equal(A.unread(b).length,1);assert.equal(A.ringing(b).length,1);
+assert.equal(b.items.length,2);assert.equal(A.unread(b).length,1);
+// a frozen video is listed at once but rings only when it has lasted a minute, also after a reload
+assert.equal(A.ringing(b,T).length,0);assert.equal(A.ringing(b,T+54e3).length,0);assert.equal(A.ringing(b,T+55e3).length,1);
+assert.equal(A.ringing(A.load(A.dump(b)),T+55e3).length,1);
+// a phone whose clock is an hour slow still rings after a minute; a disconnected camera does not wait
+{const p=A.load(null),slow=T-3600e3;A.merge(p,'e/c1','Cam 1',[cur],slow);assert.equal(A.ringing(p,slow+59e3).length,0);assert.equal(A.ringing(p,slow+60e3).length,1);
+ A.merge(p,'e/c2','Cam 2',[{...cur,id:'9-offline',kind:'offline'}],slow);assert.equal(A.ringing(p,slow).length,1);}
 A.merge(b,'e/c1','Cam 1',[{...cur,end:s},old],T);assert.equal(A.active(b).length,0);
 // something that began and ended while the app was closed shows as unread
 A.merge(b,'e/c1','Cam 1',[{...cur,id:'3-video',end:s},cur],T);assert.equal(A.unread(b).length,2);

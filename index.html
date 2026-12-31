@@ -515,7 +515,7 @@ button:focus-visible,.tile-stream:focus-visible,input:focus-visible,select:focus
 
 <div id="back-toast">Press back again to exit</div>
 
-<script src="alerts.js?v=1"></script>
+<script src="alerts.js?v=2"></script>
 <script>
 // Splash dismiss
 (function(){
@@ -1292,7 +1292,7 @@ async function syncAlerts(en,cam,i,h,failed){
 }
 function alertsChanged(){
   try{localStorage.setItem(AL_KEY,AlertBook.dump(book));}catch{}
-  var n=AlertBook.unread(book).length,ring=AlertBook.ringing(book);
+  var n=AlertBook.unread(book).length,ring=AlertBook.ringing(book,Date.now());
   var c=document.getElementById('bell-count'),bell=document.getElementById('bell');
   c.hidden=!n;c.textContent=n>99?'99+':n;
   bell.setAttribute('aria-label',n?'Alerts, '+n+' new':'Alerts');bell.classList.toggle('ring',AlertBook.active(book).length>0);
@@ -1337,7 +1337,7 @@ function openAlerts(){
   document.getElementById('alerts-close').focus();
 }
 function _closeAlerts(){document.getElementById('alerts-panel').hidden=true;document.getElementById('bell').focus();}
-function silenceAlarm(){AlertBook.silence(book);alertsChanged();}
+function silenceAlarm(){AlertBook.silence(book,Date.now());alertsChanged();}
 
 function soundReady(){return !!actx&&actx.state==='running';}
 function unlockSound(){      // phones allow sound only after a touch
@@ -1363,10 +1363,10 @@ function playAlarm(){
 }
 function soundTick(){       // every 20 s for up to 10 minutes, until someone looks or presses Silence
   document.getElementById('sound-hint').hidden=!soundOn||soundReady();
-  var due=AlertBook.ringing(book).some(function(a){return Date.now()-(rang[a.key]||0)<600000;});
+  var due=AlertBook.ringing(book,Date.now()).some(function(a){return Date.now()-(rang[a.key]||0)<600000;});
   if(soundOn&&due&&Date.now()-lastRing>=20000&&playAlarm())lastRing=Date.now();
 }
-setInterval(soundTick,5000);
+setInterval(alertsChanged,5000);      // also starts the alarm when a frozen video has lasted long enough
 function setSound(on){soundOn=on;try{localStorage.setItem(SOUND_KEY,on?'on':'off');}catch{}soundTick();}
 function testSound(){
   unlockSound();

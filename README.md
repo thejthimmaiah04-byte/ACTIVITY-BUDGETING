@@ -77,6 +77,6 @@ The suite runs the real agent against synthetic ffmpeg video (needs `ffmpeg` on 
 
 ## Alerts in the app
 
-The bell lists problems for 30 days: frozen or missing videos, frozen pictures, disconnected cameras, late uploads and lost connections. Problems that cost pictures or videos also sound an alarm every 20 seconds, for up to 10 minutes, until someone opens the bell or presses Silence. The alarm works only while the app is running, and phones need one tap in the app before they allow sound. A closed app cannot sound an alarm; the emails in `docs/ALERTS.md` cover that.
+The bell lists problems for 30 days: frozen or missing videos, frozen pictures, disconnected cameras, late uploads and lost connections. Problems that cost pictures or videos also sound an alarm every 20 seconds, for up to 10 minutes, until someone opens the bell or presses Silence. A frozen video is listed at once but sounds the alarm only if it is still failing after a minute (`WAIT` in `alerts.js`), because most are saved on a retry. The alarm works only while the app is running, and phones need one tap in the app before they allow sound. A closed app cannot sound an alarm; the emails in `docs/ALERTS.md` cover that.
 
 From agent 2.5.0 each Pi service keeps its own alert history (`/alerts`), so the app also shows what happened while it was closed. With older agents the app lists only what it saw itself.

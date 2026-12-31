@@ -1,6 +1,7 @@
 /* The alert list behind the bell. Pure logic, no page access, so tests/alerts_test.js can run it in Node. */
 (function(root){
   var MAX=200, KEEP=30*86400e3;
+  var WAIT=60e3;      // a frozen video sounds the alarm only after this long, as most are saved on a retry
   var KIND={offline:'offline',skipped_no_frame:'offline',error:'error'};      // any other fault is a frozen picture
   var TITLE={offline:'Camera disconnected',frozen:'Picture frozen',error:'Pictures cannot be saved'};
   var TEXT={offline:'The camera is not connected to the Raspberry Pi.',frozen:'The camera is not sending new pictures.',
@@ -55,7 +56,7 @@
       have[key]=1;
       if(!a){
         if(s.end&&now-s.end*1000>=KEEP)return;
-        a={key:key,src:src,where:where,kind:s.kind,level:s.level||'problem',start:s.start*1000,read:first&&!!s.end};
+        a={key:key,src:src,where:where,kind:s.kind,level:s.level||'problem',start:s.start*1000,seen:now,read:first&&!!s.end};
         b.items.push(a);
       }
       a.title=s.title;a.text=s.text;a.end=s.end?s.end*1000:null;
@@ -69,9 +70,11 @@
 
   function active(b){return b.items.filter(function(a){return !a.end;});}
   function unread(b){return b.items.filter(function(a){return !a.read;});}
-  function ringing(b){return b.items.filter(function(a){return !a.end&&!a.read&&!a.quiet&&a.level==='problem';});}
+  /* Still being retried. Also timed from when the app first saw it, in case the phone's clock is wrong. */
+  function waiting(a,now){return a.kind==='video'&&!a.local&&now-a.start<WAIT&&now-(a.seen||0)<WAIT;}
+  function ringing(b,now){return b.items.filter(function(a){return !a.end&&!a.read&&!a.quiet&&a.level==='problem'&&!waiting(a,now);});}
   function markRead(b){b.items.forEach(function(a){a.read=true;});}
-  function silence(b){ringing(b).forEach(function(a){a.quiet=true;});}
+  function silence(b,now){ringing(b,now).forEach(function(a){a.quiet=true;});}
 
   var api={load:load,dump:dump,fromHealth:fromHealth,observe:observe,merge:merge,active:active,unread:unread,ringing:ringing,markRead:markRead,silence:silence};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AlertBook=api;
